@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="description" content="Автономная браузерная аркада в духе Microsoft Edge Surf." />
+  <title>Surf — браузерная аркада</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app" aria-label="Игра Surf">
+    <header class="topbar">
+      <div class="brand"><span class="brand__wave">🌊</span><span>Surf</span></div>
+      <div class="stats" aria-live="polite">
+        <span>Счёт <strong id="score">0</strong></span>
+        <span>Рекорд <strong id="best">0</strong></span>
+      </div>
+      <button class="icon-button" id="soundButton" type="button" aria-label="Выключить звук">🔊</button>
+    </header>
+
+    <section class="game-shell">
+      <canvas id="game" aria-label="Игровое поле"></canvas>
+      <div class="overlay" id="startOverlay">
+        <div class="panel">
+          <div class="panel__emoji">🏄</div>
+          <h1>Поймай волну</h1>
+          <p>Уклоняйся от препятствий, собирай звёзды и продержись как можно дольше.</p>
+          <div class="controls-hint">
+            <span>⌨️ ← → / A D</span><span>📱 свайп или кнопки</span><span>⏸️ P / Esc</span>
+          </div>
+          <button class="primary-button" id="startButton" type="button">Начать игру</button>
+        </div>
+      </div>
+      <div class="overlay hidden" id="pauseOverlay">
+        <div class="panel panel--small"><div class="panel__emoji">⏸️</div><h2>Пауза</h2><button class="primary-button" id="resumeButton" type="button">Продолжить</button></div>
+      </div>
+      <div class="overlay hidden" id="gameOverOverlay">
+        <div class="panel panel--small"><div class="panel__emoji">🌪️</div><h2>Заезд окончен</h2><p>Счёт: <strong id="finalScore">0</strong></p><button class="primary-button" id="restartButton" type="button">Ещё раз</button></div>
+      </div>
+    </section>
+
+    <nav class="mobile-controls" aria-label="Сенсорное управление">
+      <button id="leftButton" type="button" aria-label="Двигаться влево">◀</button>
+      <button id="pauseButton" type="button" aria-label="Пауза">⏸</button>
+      <button id="rightButton" type="button" aria-label="Двигаться вправо">▶</button>
+    </nav>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
