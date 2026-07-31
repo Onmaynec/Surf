@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Surf game preview">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#49d1de"/><stop offset="1" stop-color="#075b89"/></linearGradient><radialGradient id="sun"><stop stop-color="#fff3a6" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+<rect width="1200" height="630" rx="36" fill="#07111f"/><rect x="38" y="38" width="1124" height="554" rx="28" fill="url(#bg)"/><circle cx="930" cy="155" r="220" fill="url(#sun)"/>
+<g fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="5"><path d="M50 175 Q170 130 290 175 T530 175 T770 175 T1010 175 T1250 175"/><path d="M-30 310 Q90 265 210 310 T450 310 T690 310 T930 310 T1170 310"/><path d="M40 465 Q160 420 280 465 T520 465 T760 465 T1000 465 T1240 465"/></g>
+<text x="80" y="120" fill="#fff" font-family="system-ui,sans-serif" font-size="58" font-weight="800">🌊 Surf</text><text x="82" y="166" fill="#dcf7ff" font-family="system-ui,sans-serif" font-size="25">Браузерная аркада на HTML Canvas</text>
+<text x="600" y="410" text-anchor="middle" font-size="135">🏄</text><text x="320" y="290" font-size="62">⭐</text><text x="830" y="360" font-size="62">🪨</text><text x="1000" y="260" font-size="62">🐙</text>
+<rect x="78" y="505" width="330" height="52" rx="26" fill="#07111f" fill-opacity=".72"/><text x="243" y="539" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-size="22" font-weight="700">Играй в любом браузере</text>
+</svg>
