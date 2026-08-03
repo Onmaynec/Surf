@@ -1,73 +1,616 @@
 (() => {
   'use strict';
+
   const canvas = document.querySelector('#game');
   const ctx = canvas.getContext('2d');
-  const $ = (s) => document.querySelector(s);
-  const ui = {score:$('#score'),best:$('#best'),final:$('#finalScore'),start:$('#startOverlay'),pause:$('#pauseOverlay'),over:$('#gameOverOverlay')};
-  const keys = new Set();
-  const state = {running:false,paused:false,last:0,time:0,score:0,speed:260,spawn:0,starSpawn:0,sound:true,best:Number(localStorage.getItem('surf-best')||0),pointerX:null};
-  const player = {x:0,y:0,w:38,h:58,vx:0,tilt:0};
-  let obstacles=[],stars=[],foam=[];
-  ui.best.textContent=state.best;
+  const $ = (selector) => document.querySelector(selector);
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const random = (min, max) => min + Math.random() * (max - min);
 
-  function resize(){
-    const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
-    canvas.width=Math.round(r.width*dpr); canvas.height=Math.round(r.height*dpr);
-    ctx.setTransform(dpr,0,0,dpr,0,0); player.y=r.height-105;
-    if(!state.running) player.x=r.width/2;
+  const ui = {
+    score: $('#score'),
+    best: $('#best'),
+    lives: $('#lives'),
+    combo: $('#combo'),
+    level: $('#level'),
+    start: $('#startOverlay'),
+    pause: $('#pauseOverlay'),
+    over: $('#gameOverOverlay'),
+    toast: $('#toast'),
+    resultTitle: $('#resultTitle'),
+    newRecord: $('#newRecord'),
+    finalScore: $('#finalScore'),
+    finalBest: $('#finalBest'),
+    finalStars: $('#finalStars'),
+    finalCombo: $('#finalCombo'),
+    finalNearMisses: $('#finalNearMisses'),
+    finalTime: $('#finalTime'),
+    soundButton: $('#soundButton')
+  };
+
+  const keys = new Set();
+  const storedBest = Number(localStorage.getItem('surf-best') || 0);
+  const storedSound = localStorage.getItem('surf-sound');
+  const state = {
+    running: false,
+    paused: false,
+    last: 0,
+    time: 0,
+    score: 0,
+    speed: 260,
+    obstacleSpawn: 0,
+    pickupSpawn: 0,
+    sound: storedSound !== 'off',
+    best: Number.isFinite(storedBest) ? storedBest : 0,
+    pointerX: null,
+    lives: 3,
+    maxLives: 3,
+    shield: false,
+    invulnerable: 0,
+    combo: 0,
+    comboTimer: 0,
+    maxCombo: 0,
+    starsCollected: 0,
+    nearMisses: 0,
+    level: 1,
+    shake: 0,
+    flash: 0,
+    flashColor: '255,255,255'
+  };
+
+  const player = { x: 0, y: 0, w: 38, h: 58, vx: 0, tilt: 0 };
+  let obstacles = [];
+  let pickups = [];
+  let particles = [];
+  let audioContext = null;
+  let toastTimer = 0;
+
+  function getMultiplier() {
+    return Math.min(5, 1 + Math.floor(state.combo / 4));
   }
+
+  function formatTime(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const rest = Math.floor(seconds % 60).toString().padStart(2, '0');
+    return `${minutes}:${rest}`;
+  }
+
+  function updateHud() {
+    ui.score.textContent = Math.floor(state.score).toLocaleString('ru-RU');
+    ui.best.textContent = Math.floor(state.best).toLocaleString('ru-RU');
+    ui.lives.textContent = `${'❤️'.repeat(state.lives)}${'🖤'.repeat(state.maxLives - state.lives)}`;
+    ui.lives.setAttribute('aria-label', `${state.lives} из ${state.maxLives} жизней`);
+    ui.combo.textContent = `×${getMultiplier()}`;
+    ui.level.textContent = state.level;
+  }
+
+  function showToast(message, duration = 1200) {
+    ui.toast.textContent = message;
+    ui.toast.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => ui.toast.classList.add('hidden'), duration);
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    player.y = rect.height - 105;
+    player.x = clamp(player.x || rect.width / 2, 25, rect.width - 25);
+  }
+
   new ResizeObserver(resize).observe(canvas);
 
-  function reset(){
-    const r=canvas.getBoundingClientRect();
-    Object.assign(state,{running:true,paused:false,last:performance.now(),time:0,score:0,speed:260,spawn:0,starSpawn:0});
-    Object.assign(player,{x:r.width/2,y:r.height-105,vx:0,tilt:0}); obstacles=[];stars=[];foam=[];ui.score.textContent='0';
-    ui.start.classList.add('hidden');ui.pause.classList.add('hidden');ui.over.classList.add('hidden');
+  function reset() {
+    const rect = canvas.getBoundingClientRect();
+    Object.assign(state, {
+      running: true,
+      paused: false,
+      last: performance.now(),
+      time: 0,
+      score: 0,
+      speed: 260,
+      obstacleSpawn: 0.45,
+      pickupSpawn: 1.4,
+      pointerX: null,
+      lives: state.maxLives,
+      shield: false,
+      invulnerable: 0,
+      combo: 0,
+      comboTimer: 0,
+      maxCombo: 0,
+      starsCollected: 0,
+      nearMisses: 0,
+      level: 1,
+      shake: 0,
+      flash: 0
+    });
+    Object.assign(player, { x: rect.width / 2, y: rect.height - 105, vx: 0, tilt: 0 });
+    obstacles = [];
+    pickups = [];
+    particles = [];
+    ui.start.classList.add('hidden');
+    ui.pause.classList.add('hidden');
+    ui.over.classList.add('hidden');
+    ui.newRecord.classList.add('hidden');
+    updateHud();
+    beep(520, 0.05, 0.025);
     requestAnimationFrame(loop);
   }
-  function togglePause(force){
-    if(!state.running)return; state.paused=force??!state.paused; ui.pause.classList.toggle('hidden',!state.paused); state.last=performance.now();
-    if(!state.paused)requestAnimationFrame(loop);
+
+  function togglePause(force) {
+    if (!state.running) return;
+    state.paused = force ?? !state.paused;
+    ui.pause.classList.toggle('hidden', !state.paused);
+    state.last = performance.now();
+    if (!state.paused) requestAnimationFrame(loop);
   }
-  function end(){
-    state.running=false; state.best=Math.max(state.best,Math.floor(state.score));localStorage.setItem('surf-best',state.best);ui.best.textContent=state.best;ui.final.textContent=Math.floor(state.score);ui.over.classList.remove('hidden');beep(110,.22);
+
+  function end() {
+    if (!state.running) return;
+    state.running = false;
+    const finalScore = Math.floor(state.score);
+    const isRecord = finalScore > state.best;
+    state.best = Math.max(state.best, finalScore);
+    localStorage.setItem('surf-best', String(state.best));
+
+    ui.resultTitle.textContent = finalScore >= 5000 ? 'Легендарная волна' : finalScore >= 2500 ? 'Отличный заезд' : 'Хорошая волна';
+    ui.newRecord.classList.toggle('hidden', !isRecord);
+    ui.finalScore.textContent = finalScore.toLocaleString('ru-RU');
+    ui.finalBest.textContent = Math.floor(state.best).toLocaleString('ru-RU');
+    ui.finalStars.textContent = state.starsCollected;
+    ui.finalCombo.textContent = state.maxCombo;
+    ui.finalNearMisses.textContent = state.nearMisses;
+    ui.finalTime.textContent = formatTime(state.time);
+    ui.over.classList.remove('hidden');
+    updateHud();
+    beep(120, 0.26, 0.035);
   }
-  function beep(freq=440,d=.05){
-    if(!state.sound)return; try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.frequency.value=freq;g.gain.setValueAtTime(.035,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+d);o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+d)}catch{}
+
+  function getAudioContext() {
+    if (!state.sound) return null;
+    try {
+      if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioContext.state === 'suspended') audioContext.resume();
+      return audioContext;
+    } catch {
+      return null;
+    }
   }
-  function spawnObstacle(){
-    const r=canvas.getBoundingClientRect(),types=['rock','buoy','kraken'];const type=types[Math.floor(Math.random()*types.length)];const size=type==='kraken'?50:36;
-    obstacles.push({x:30+Math.random()*(r.width-60),y:-70,w:size,h:size,type,phase:Math.random()*6.28});
+
+  function beep(frequency = 440, duration = 0.05, volume = 0.03) {
+    const audio = getAudioContext();
+    if (!audio) return;
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(volume, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + duration);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(audio.currentTime + duration);
   }
-  function spawnStar(){const r=canvas.getBoundingClientRect();stars.push({x:25+Math.random()*(r.width-50),y:-30,r:12,spin:0})}
-  function hit(a,b,pad=7){return Math.abs(a.x-b.x)<(a.w+b.w)/2-pad&&Math.abs(a.y-b.y)<(a.h+b.h)/2-pad}
-  function update(dt){
-    const r=canvas.getBoundingClientRect();state.time+=dt;state.speed=Math.min(560,260+state.time*8);state.score+=dt*(state.speed/45);ui.score.textContent=Math.floor(state.score);
-    let dir=(keys.has('ArrowLeft')||keys.has('KeyA')?-1:0)+(keys.has('ArrowRight')||keys.has('KeyD')?1:0);
-    if(state.pointerX!==null)dir=Math.max(-1,Math.min(1,(state.pointerX-player.x)/70));
-    player.vx+=(dir*880-player.vx*5.5)*dt;player.x+=player.vx*dt;player.x=Math.max(25,Math.min(r.width-25,player.x));player.tilt+=(dir*.45-player.tilt)*Math.min(1,dt*8);
-    state.spawn-=dt;if(state.spawn<=0){spawnObstacle();state.spawn=Math.max(.34,1.05-state.time*.012)+Math.random()*.35}
-    state.starSpawn-=dt;if(state.starSpawn<=0){spawnStar();state.starSpawn=1.8+Math.random()*2.4}
-    obstacles.forEach(o=>{o.y+=state.speed*dt;o.phase+=dt*3});stars.forEach(s=>{s.y+=state.speed*.78*dt;s.spin+=dt*4});
-    obstacles=obstacles.filter(o=>o.y<r.height+90);stars=stars.filter(s=>s.y<r.height+50);
-    for(const o of obstacles){if(hit(player,o)){end();return}}
-    stars=stars.filter(s=>{if(Math.hypot(s.x-player.x,s.y-player.y)<30){state.score+=100;beep(760,.06);return false}return true});
-    foam.push({x:player.x+(Math.random()-.5)*16,y:player.y+29,r:2+Math.random()*5,a:.75});foam.forEach(f=>{f.y+=80*dt;f.r+=8*dt;f.a-=1.4*dt});foam=foam.filter(f=>f.a>0);
+
+  function spawnObstacle() {
+    const rect = canvas.getBoundingClientRect();
+    const available = state.level >= 4 ? ['rock', 'buoy', 'kraken', 'whirlpool'] : state.level >= 2 ? ['rock', 'buoy', 'kraken'] : ['rock', 'buoy'];
+    const type = available[Math.floor(Math.random() * available.length)];
+    const size = type === 'kraken' ? 52 : type === 'whirlpool' ? 48 : 38;
+    obstacles.push({
+      x: random(34, rect.width - 34),
+      y: -70,
+      w: size,
+      h: size,
+      type,
+      phase: random(0, Math.PI * 2),
+      passed: false,
+      active: true
+    });
   }
-  function drawWater(w,h,t){
-    const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#48c6d9');g.addColorStop(.45,'#168fb8');g.addColorStop(1,'#075a88');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
-    ctx.lineWidth=2;for(let y=-30;y<h+40;y+=46){ctx.beginPath();for(let x=-20;x<w+30;x+=24){const yy=y+Math.sin(x*.025+t*1.7+y*.02)*7; x===-20?ctx.moveTo(x,yy):ctx.lineTo(x,yy)}ctx.strokeStyle='rgba(255,255,255,.12)';ctx.stroke()}
-    const sun=ctx.createRadialGradient(w*.78,h*.15,0,w*.78,h*.15,w*.45);sun.addColorStop(0,'rgba(255,244,176,.18)');sun.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=sun;ctx.fillRect(0,0,w,h)
+
+  function spawnPickup() {
+    const rect = canvas.getBoundingClientRect();
+    const roll = Math.random();
+    let type = 'star';
+    if (roll > 0.87) type = 'shield';
+    else if (roll > 0.78) type = 'heart';
+    pickups.push({
+      x: random(28, rect.width - 28),
+      y: -35,
+      r: type === 'star' ? 12 : 15,
+      type,
+      spin: random(0, Math.PI * 2)
+    });
   }
-  function drawStar(s){ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.spin);ctx.fillStyle='#ffe56b';ctx.shadowColor='#fff2a8';ctx.shadowBlur=14;ctx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?5:12;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.closePath();ctx.fill();ctx.restore()}
-  function drawObstacle(o){ctx.save();ctx.translate(o.x,o.y+Math.sin(o.phase)*3);ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`${o.w}px system-ui`;ctx.fillText(o.type==='rock'?'🪨':o.type==='buoy'?'🛟':'🐙',0,0);ctx.restore()}
-  function drawPlayer(){ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.tilt);ctx.shadowColor='rgba(0,0,0,.25)';ctx.shadowBlur=10;ctx.fillStyle='#f4fbff';ctx.beginPath();ctx.ellipse(0,11,15,34,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffcb57';ctx.beginPath();ctx.arc(0,-8,12,0,Math.PI*2);ctx.fill();ctx.font='24px system-ui';ctx.textAlign='center';ctx.fillText('🏄',0,-7);ctx.restore()}
-  function render(){const r=canvas.getBoundingClientRect();drawWater(r.width,r.height,state.time);stars.forEach(drawStar);obstacles.forEach(drawObstacle);foam.forEach(f=>{ctx.fillStyle=`rgba(255,255,255,${f.a})`;ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill()});drawPlayer()}
-  function loop(now){if(!state.running||state.paused)return;const dt=Math.min(.032,(now-state.last)/1000||0);state.last=now;update(dt);render();if(state.running)requestAnimationFrame(loop)}
-  function setPointer(e){const r=canvas.getBoundingClientRect();state.pointerX=e.clientX-r.left}
-  canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);setPointer(e)});canvas.addEventListener('pointermove',e=>{if(canvas.hasPointerCapture(e.pointerId))setPointer(e)});canvas.addEventListener('pointerup',()=>state.pointerX=null);canvas.addEventListener('pointercancel',()=>state.pointerX=null);
-  addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();keys.add(e.code);if((e.code==='KeyP'||e.code==='Escape')&&!e.repeat)togglePause();if(e.code==='Space'&&!state.running)reset()});addEventListener('keyup',e=>keys.delete(e.code));
-  const hold=(el,code)=>{el.addEventListener('pointerdown',e=>{e.preventDefault();keys.add(code)});['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,()=>keys.delete(code)))};hold($('#leftButton'),'ArrowLeft');hold($('#rightButton'),'ArrowRight');
-  $('#startButton').onclick=reset;$('#restartButton').onclick=reset;$('#resumeButton').onclick=()=>togglePause(false);$('#pauseButton').onclick=()=>togglePause();$('#soundButton').onclick=e=>{state.sound=!state.sound;e.currentTarget.textContent=state.sound?'🔊':'🔇';e.currentTarget.setAttribute('aria-label',state.sound?'Выключить звук':'Включить звук')};
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.running&&!state.paused)togglePause(true)});resize();render();
+
+  function rectangleHit(a, b, padding = 7) {
+    return Math.abs(a.x - b.x) < (a.w + b.w) / 2 - padding && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - padding;
+  }
+
+  function burst(x, y, color, amount = 12) {
+    for (let i = 0; i < amount; i += 1) {
+      const angle = random(0, Math.PI * 2);
+      const speed = random(45, 170);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: random(2, 5),
+        life: random(0.35, 0.75),
+        maxLife: 0.75,
+        color
+      });
+    }
+  }
+
+  function addCombo(amount = 1) {
+    state.combo += amount;
+    state.comboTimer = 3.8;
+    state.maxCombo = Math.max(state.maxCombo, state.combo);
+  }
+
+  function takeDamage(obstacle) {
+    obstacle.active = false;
+    burst(obstacle.x, obstacle.y, '#ffffff', 18);
+    state.shake = 0.42;
+    state.flash = 0.24;
+    state.flashColor = state.shield ? '102,240,229' : '255,120,133';
+
+    if (state.shield) {
+      state.shield = false;
+      state.invulnerable = 1;
+      showToast('🛡️ Щит спас заезд');
+      beep(260, 0.1, 0.04);
+      return;
+    }
+
+    state.lives -= 1;
+    state.combo = 0;
+    state.comboTimer = 0;
+    state.invulnerable = 1.45;
+    beep(170, 0.14, 0.04);
+
+    if (state.lives <= 0) {
+      end();
+    } else {
+      showToast(`💥 Осталось жизней: ${state.lives}`);
+    }
+  }
+
+  function collectPickup(pickup) {
+    if (pickup.type === 'star') {
+      addCombo();
+      state.starsCollected += 1;
+      state.score += 100 * getMultiplier();
+      burst(pickup.x, pickup.y, '#ffe56b', 11);
+      beep(720 + getMultiplier() * 55, 0.055, 0.026);
+      return;
+    }
+
+    if (pickup.type === 'shield') {
+      if (state.shield) {
+        state.score += 250;
+        showToast('🛡️ Щит уже активен: +250');
+      } else {
+        state.shield = true;
+        showToast('🛡️ Щит активирован');
+      }
+      burst(pickup.x, pickup.y, '#66f0e5', 16);
+      beep(980, 0.09, 0.03);
+      return;
+    }
+
+    if (state.lives < state.maxLives) {
+      state.lives += 1;
+      showToast('❤️ Жизнь восстановлена');
+    } else {
+      state.score += 300;
+      showToast('❤️ Полное здоровье: +300');
+    }
+    burst(pickup.x, pickup.y, '#ff7885', 16);
+    beep(620, 0.1, 0.03);
+  }
+
+  function update(dt) {
+    const rect = canvas.getBoundingClientRect();
+    state.time += dt;
+    state.level = 1 + Math.floor(state.time / 20);
+    state.speed = Math.min(650, 260 + state.time * 7.5 + Math.max(0, state.level - 1) * 8);
+    state.score += dt * (state.speed / 52) * getMultiplier();
+    state.invulnerable = Math.max(0, state.invulnerable - dt);
+    state.shake = Math.max(0, state.shake - dt);
+    state.flash = Math.max(0, state.flash - dt);
+
+    if (state.combo > 0) {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) state.combo = 0;
+    }
+
+    let direction = (keys.has('ArrowLeft') || keys.has('KeyA') ? -1 : 0) + (keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0);
+    if (state.pointerX !== null) direction = clamp((state.pointerX - player.x) / 70, -1, 1);
+    player.vx += (direction * 900 - player.vx * 5.6) * dt;
+    player.x += player.vx * dt;
+    player.x = clamp(player.x, 25, rect.width - 25);
+    player.tilt += (direction * 0.48 - player.tilt) * Math.min(1, dt * 8);
+
+    state.obstacleSpawn -= dt;
+    if (state.obstacleSpawn <= 0) {
+      spawnObstacle();
+      const base = Math.max(0.31, 1.02 - state.time * 0.009);
+      state.obstacleSpawn = base + random(0.08, 0.36);
+    }
+
+    state.pickupSpawn -= dt;
+    if (state.pickupSpawn <= 0) {
+      spawnPickup();
+      state.pickupSpawn = random(1.45, 2.65);
+    }
+
+    for (const obstacle of obstacles) {
+      obstacle.y += state.speed * dt;
+      obstacle.phase += dt * 3;
+
+      if (!obstacle.passed && obstacle.y > player.y + 38) {
+        obstacle.passed = true;
+        const distance = Math.abs(obstacle.x - player.x);
+        if (distance < 64 && distance > 25) {
+          state.nearMisses += 1;
+          addCombo();
+          state.score += 45 * getMultiplier();
+          showToast(`⚡ Рядом! Комбо ${state.combo}`);
+          beep(540, 0.045, 0.02);
+        }
+      }
+
+      if (obstacle.active && state.invulnerable <= 0 && rectangleHit(player, obstacle)) {
+        takeDamage(obstacle);
+        if (!state.running) return;
+      }
+    }
+
+    for (const pickup of pickups) {
+      pickup.y += state.speed * 0.79 * dt;
+      pickup.spin += dt * 4;
+    }
+
+    pickups = pickups.filter((pickup) => {
+      if (Math.hypot(pickup.x - player.x, pickup.y - player.y) < 31) {
+        collectPickup(pickup);
+        return false;
+      }
+      return pickup.y < rect.height + 50;
+    });
+
+    obstacles = obstacles.filter((obstacle) => obstacle.active && obstacle.y < rect.height + 90);
+
+    particles.push({
+      x: player.x + random(-9, 9),
+      y: player.y + 29,
+      vx: random(-12, 12),
+      vy: random(55, 95),
+      r: random(2, 6),
+      life: random(0.35, 0.65),
+      maxLife: 0.65,
+      color: '#ffffff'
+    });
+
+    for (const particle of particles) {
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+      particle.vy += 18 * dt;
+      particle.r += 5 * dt;
+      particle.life -= dt;
+    }
+    particles = particles.filter((particle) => particle.life > 0);
+    updateHud();
+  }
+
+  function drawWater(width, height, time) {
+    const stageHue = Math.min(24, (state.level - 1) * 3);
+    const gradient = ctx.createLinearGradient(0, 0, 0, height);
+    gradient.addColorStop(0, `hsl(${187 + stageHue} 68% 60%)`);
+    gradient.addColorStop(0.46, `hsl(${196 + stageHue} 72% 40%)`);
+    gradient.addColorStop(1, `hsl(${204 + stageHue} 86% 27%)`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+
+    const sun = ctx.createRadialGradient(width * 0.79, height * 0.13, 0, width * 0.79, height * 0.13, width * 0.44);
+    sun.addColorStop(0, 'rgba(255,244,176,.22)');
+    sun.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = 'rgba(7,65,83,.16)';
+    ctx.beginPath();
+    ctx.ellipse(width * 0.14, height * 0.11, 70, 13, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.lineWidth = 2;
+    for (let y = -30; y < height + 45; y += 46) {
+      ctx.beginPath();
+      for (let x = -20; x < width + 30; x += 24) {
+        const waveY = y + Math.sin(x * 0.025 + time * 1.7 + y * 0.02) * 7;
+        if (x === -20) ctx.moveTo(x, waveY);
+        else ctx.lineTo(x, waveY);
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,.13)';
+      ctx.stroke();
+    }
+
+    if (state.comboTimer > 0 && state.combo > 0) {
+      const ratio = clamp(state.comboTimer / 3.8, 0, 1);
+      ctx.fillStyle = 'rgba(255,255,255,.16)';
+      ctx.fillRect(18, height - 15, width - 36, 4);
+      ctx.fillStyle = '#66f0e5';
+      ctx.fillRect(18, height - 15, (width - 36) * ratio, 4);
+    }
+  }
+
+  function drawPickup(pickup) {
+    ctx.save();
+    ctx.translate(pickup.x, pickup.y);
+    ctx.rotate(pickup.spin * (pickup.type === 'star' ? 1 : 0.25));
+    ctx.shadowBlur = 16;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (pickup.type === 'star') {
+      ctx.fillStyle = '#ffe56b';
+      ctx.shadowColor = '#fff2a8';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i += 1) {
+        const angle = -Math.PI / 2 + i * Math.PI / 5;
+        const radius = i % 2 ? 5 : 12;
+        ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+      }
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.shadowColor = pickup.type === 'shield' ? '#66f0e5' : '#ff7885';
+      ctx.font = '27px system-ui';
+      ctx.fillText(pickup.type === 'shield' ? '🛡️' : '❤️', 0, 0);
+    }
+    ctx.restore();
+  }
+
+  function drawObstacle(obstacle) {
+    ctx.save();
+    ctx.translate(obstacle.x, obstacle.y + Math.sin(obstacle.phase) * 3);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${obstacle.w}px system-ui`;
+    const icon = obstacle.type === 'rock' ? '🪨' : obstacle.type === 'buoy' ? '🛟' : obstacle.type === 'kraken' ? '🐙' : '🌀';
+    ctx.fillText(icon, 0, 0);
+    ctx.restore();
+  }
+
+  function drawPlayer() {
+    if (state.invulnerable > 0 && Math.floor(state.invulnerable * 12) % 2 === 0) return;
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.tilt);
+
+    if (state.shield) {
+      const pulse = 3 + Math.sin(state.time * 7) * 2;
+      ctx.strokeStyle = 'rgba(102,240,229,.9)';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#66f0e5';
+      ctx.shadowBlur = 12 + pulse;
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 27 + pulse, 43 + pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.shadowColor = 'rgba(0,0,0,.28)';
+    ctx.shadowBlur = 11;
+    ctx.fillStyle = '#f4fbff';
+    ctx.beginPath();
+    ctx.ellipse(0, 11, 15, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffcb57';
+    ctx.beginPath();
+    ctx.arc(0, -8, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '24px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('🏄', 0, -7);
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const particle of particles) {
+      ctx.globalAlpha = clamp(particle.life / particle.maxLife, 0, 1);
+      ctx.fillStyle = particle.color;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, particle.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    const rect = canvas.getBoundingClientRect();
+    ctx.save();
+    if (state.shake > 0) ctx.translate(random(-7, 7) * state.shake, random(-7, 7) * state.shake);
+    drawWater(rect.width, rect.height, state.time);
+    pickups.forEach(drawPickup);
+    obstacles.forEach(drawObstacle);
+    drawParticles();
+    drawPlayer();
+    ctx.restore();
+
+    if (state.flash > 0) {
+      ctx.fillStyle = `rgba(${state.flashColor},${state.flash * 0.75})`;
+      ctx.fillRect(0, 0, rect.width, rect.height);
+    }
+  }
+
+  function loop(now) {
+    if (!state.running || state.paused) return;
+    const dt = Math.min(0.032, (now - state.last) / 1000 || 0);
+    state.last = now;
+    update(dt);
+    render();
+    if (state.running) requestAnimationFrame(loop);
+  }
+
+  function setPointer(event) {
+    const rect = canvas.getBoundingClientRect();
+    state.pointerX = event.clientX - rect.left;
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    canvas.setPointerCapture(event.pointerId);
+    setPointer(event);
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (canvas.hasPointerCapture(event.pointerId)) setPointer(event);
+  });
+  canvas.addEventListener('pointerup', () => { state.pointerX = null; });
+  canvas.addEventListener('pointercancel', () => { state.pointerX = null; });
+
+  addEventListener('keydown', (event) => {
+    if (['ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) event.preventDefault();
+    keys.add(event.code);
+    if ((event.code === 'KeyP' || event.code === 'Escape') && !event.repeat) togglePause();
+    if ((event.code === 'Space' || event.code === 'Enter') && !state.running && !event.repeat) reset();
+  });
+  addEventListener('keyup', (event) => keys.delete(event.code));
+
+  const hold = (element, code) => {
+    element.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      keys.add(code);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((name) => element.addEventListener(name, () => keys.delete(code)));
+  };
+
+  hold($('#leftButton'), 'ArrowLeft');
+  hold($('#rightButton'), 'ArrowRight');
+  $('#startButton').onclick = reset;
+  $('#restartButton').onclick = reset;
+  $('#resumeButton').onclick = () => togglePause(false);
+  $('#pauseButton').onclick = () => togglePause();
+  ui.soundButton.onclick = () => {
+    state.sound = !state.sound;
+    localStorage.setItem('surf-sound', state.sound ? 'on' : 'off');
+    ui.soundButton.textContent = state.sound ? '🔊' : '🔇';
+    ui.soundButton.setAttribute('aria-label', state.sound ? 'Выключить звук' : 'Включить звук');
+    if (state.sound) beep(640, 0.05, 0.025);
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.running && !state.paused) togglePause(true);
+  });
+
+  ui.best.textContent = Math.floor(state.best).toLocaleString('ru-RU');
+  ui.soundButton.textContent = state.sound ? '🔊' : '🔇';
+  ui.soundButton.setAttribute('aria-label', state.sound ? 'Выключить звук' : 'Включить звук');
+  resize();
+  updateHud();
+  render();
 })();
