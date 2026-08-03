@@ -3,40 +3,81 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1020" />
-  <meta name="description" content="Автономная браузерная аркада в духе Microsoft Edge Surf." />
+  <meta name="theme-color" content="#071526" />
+  <meta name="description" content="Surf — автономная браузерная аркада с комбо, бонусами и прогрессией сложности." />
   <title>Surf — браузерная аркада</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <main class="app" aria-label="Игра Surf">
     <header class="topbar">
-      <div class="brand"><span class="brand__wave">🌊</span><span>Surf</span></div>
+      <a class="brand" href="#" aria-label="Surf — на главный экран">
+        <span class="brand__wave" aria-hidden="true">🌊</span>
+        <span>Surf</span>
+        <span class="brand__version">2.0</span>
+      </a>
+
       <div class="stats" aria-live="polite">
-        <span>Счёт <strong id="score">0</strong></span>
-        <span>Рекорд <strong id="best">0</strong></span>
+        <span class="stat"><small>Счёт</small><strong id="score">0</strong></span>
+        <span class="stat stat--desktop"><small>Рекорд</small><strong id="best">0</strong></span>
+        <span class="stat"><small>Жизни</small><strong id="lives" aria-label="3 жизни">❤️❤️❤️</strong></span>
+        <span class="stat stat--accent"><small>Комбо</small><strong id="combo">×1</strong></span>
+        <span class="stat stat--desktop"><small>Волна</small><strong id="level">1</strong></span>
       </div>
+
       <button class="icon-button" id="soundButton" type="button" aria-label="Выключить звук">🔊</button>
     </header>
 
-    <section class="game-shell">
-      <canvas id="game" aria-label="Игровое поле"></canvas>
+    <section class="game-shell" aria-label="Игровая зона">
+      <canvas id="game" aria-label="Игровое поле Surf"></canvas>
+      <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
       <div class="overlay" id="startOverlay">
-        <div class="panel">
-          <div class="panel__emoji">🏄</div>
+        <div class="panel panel--hero">
+          <div class="panel__emoji" aria-hidden="true">🏄</div>
+          <p class="eyebrow">SURF 2.0</p>
           <h1>Поймай волну</h1>
-          <p>Уклоняйся от препятствий, собирай звёзды и продержись как можно дольше.</p>
-          <div class="controls-hint">
-            <span>⌨️ ← → / A D</span><span>📱 свайп или кнопки</span><span>⏸️ P / Esc</span>
+          <p>Уклоняйся от препятствий, собирай бонусы и наращивай комбо. Чем дольше заезд — тем быстрее океан.</p>
+          <div class="feature-grid" aria-label="Особенности игры">
+            <span><b>❤️ 3 жизни</b><small>ошибка не завершает заезд</small></span>
+            <span><b>🛡️ Щиты</b><small>поглощают одно столкновение</small></span>
+            <span><b>🔥 Комбо</b><small>увеличивает награду</small></span>
           </div>
-          <button class="primary-button" id="startButton" type="button">Начать игру</button>
+          <div class="controls-hint">
+            <span>⌨️ ← → / A D</span>
+            <span>📱 свайп или кнопки</span>
+            <span>⏸️ P / Esc</span>
+          </div>
+          <button class="primary-button" id="startButton" type="button">Начать заезд</button>
         </div>
       </div>
+
       <div class="overlay hidden" id="pauseOverlay">
-        <div class="panel panel--small"><div class="panel__emoji">⏸️</div><h2>Пауза</h2><button class="primary-button" id="resumeButton" type="button">Продолжить</button></div>
+        <div class="panel panel--small">
+          <div class="panel__emoji" aria-hidden="true">⏸️</div>
+          <p class="eyebrow">ПЕРЕРЫВ</p>
+          <h2>Игра на паузе</h2>
+          <p>Океан подождёт. Нажми P, Esc или кнопку ниже.</p>
+          <button class="primary-button" id="resumeButton" type="button">Продолжить</button>
+        </div>
       </div>
+
       <div class="overlay hidden" id="gameOverOverlay">
-        <div class="panel panel--small"><div class="panel__emoji">🌪️</div><h2>Заезд окончен</h2><p>Счёт: <strong id="finalScore">0</strong></p><button class="primary-button" id="restartButton" type="button">Ещё раз</button></div>
+        <div class="panel panel--result">
+          <div class="panel__emoji" aria-hidden="true">🌪️</div>
+          <p class="eyebrow">ЗАЕЗД ЗАВЕРШЁН</p>
+          <h2 id="resultTitle">Хорошая волна</h2>
+          <p class="new-record hidden" id="newRecord">🏆 Новый рекорд!</p>
+          <div class="result-grid">
+            <span><small>Счёт</small><strong id="finalScore">0</strong></span>
+            <span><small>Рекорд</small><strong id="finalBest">0</strong></span>
+            <span><small>Звёзды</small><strong id="finalStars">0</strong></span>
+            <span><small>Макс. комбо</small><strong id="finalCombo">0</strong></span>
+            <span><small>Рядом с опасностью</small><strong id="finalNearMisses">0</strong></span>
+            <span><small>Время</small><strong id="finalTime">0:00</strong></span>
+          </div>
+          <button class="primary-button" id="restartButton" type="button">Ещё один заезд</button>
+        </div>
       </div>
     </section>
 
