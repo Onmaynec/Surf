@@ -64,6 +64,18 @@
   let particles = [];
   let audioContext = null;
   let toastTimer = 0;
+  let frameId = null;
+
+  function scheduleFrame() {
+    if (frameId === null && state.running && !state.paused) {
+      frameId = requestAnimationFrame(loop);
+    }
+  }
+
+  function cancelFrame() {
+    if (frameId !== null) cancelAnimationFrame(frameId);
+    frameId = null;
+  }
 
   function getMultiplier() {
     return Math.min(5, 1 + Math.floor(state.combo / 4));
@@ -104,6 +116,8 @@
   new ResizeObserver(resize).observe(canvas);
 
   function reset() {
+    cancelFrame();
+    keys.clear();
     const rect = canvas.getBoundingClientRect();
     Object.assign(state, {
       running: true,
@@ -137,20 +151,27 @@
     ui.newRecord.classList.add('hidden');
     updateHud();
     beep(520, 0.05, 0.025);
-    requestAnimationFrame(loop);
+    scheduleFrame();
   }
 
   function togglePause(force) {
     if (!state.running) return;
-    state.paused = force ?? !state.paused;
+    const paused = force ?? !state.paused;
+    if (paused === state.paused) return;
+    state.paused = paused;
+    keys.clear();
+    state.pointerX = null;
     ui.pause.classList.toggle('hidden', !state.paused);
     state.last = performance.now();
-    if (!state.paused) requestAnimationFrame(loop);
+    if (state.paused) cancelFrame();
+    else scheduleFrame();
   }
 
   function end() {
     if (!state.running) return;
     state.running = false;
+    cancelFrame();
+    keys.clear();
     const finalScore = Math.floor(state.score);
     const isRecord = finalScore > state.best;
     state.best = Math.max(state.best, finalScore);
@@ -550,12 +571,13 @@
   }
 
   function loop(now) {
+    frameId = null;
     if (!state.running || state.paused) return;
-    const dt = Math.min(0.032, (now - state.last) / 1000 || 0);
+    const dt = Math.max(0, Math.min(0.032, (now - state.last) / 1000 || 0));
     state.last = now;
     update(dt);
     render();
-    if (state.running) requestAnimationFrame(loop);
+    scheduleFrame();
   }
 
   function setPointer(event) {
@@ -602,6 +624,11 @@
     ui.soundButton.setAttribute('aria-label', state.sound ? 'Выключить звук' : 'Включить звук');
     if (state.sound) beep(640, 0.05, 0.025);
   };
+
+  addEventListener('blur', () => {
+    keys.clear();
+    state.pointerX = null;
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && state.running && !state.paused) togglePause(true);
