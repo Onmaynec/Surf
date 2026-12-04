@@ -42,7 +42,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
                 }""")
                 assert page.evaluate('pendingFrames.size') == 1
                 page.keyboard.press('Escape')
-                assert page.locator('#pauseOverlay').is_visible()
+                assert not page.locator('#pauseOverlay').evaluate("el => el.classList.contains('hidden')")
+                page.locator('#pauseOverlay').wait_for(state='visible', timeout=3000)
                 assert page.evaluate('pendingFrames.size') == 0
                 score = page.locator('#score').inner_text()
                 page.wait_for_timeout(300)
